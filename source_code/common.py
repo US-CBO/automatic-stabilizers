@@ -143,14 +143,23 @@ def make_pdl_regressors(x, max_lag, degree, restrict="both"):
     EViews PDL restriction codes: 1=near-end, 2=far-end, 3=both.
     Python restrict parameter: 'near', 'far', 'both', or None.
     """
+    # As in EViews, the near-end restriction sets the lag weight at lag -1 (the
+    # one-period lead) to zero and the far-end restriction sets the weight at lag
+    # max_lag + 1 to zero. Each restriction is imposed by factoring the root out of
+    # the lag polynomial, w(l) = (l + 1)^n (l - max_lag - 1)^f * p(l), so it removes
+    # one free parameter without lowering the degree of w.
     lags = np.arange(0, max_lag + 1)
-    Z = np.column_stack([lags ** k for k in range(degree + 1)])
-    if restrict == "both":
-        Z = Z[:, 1:-1] if Z.shape[1] > 2 else Z[:, 1:]
-    elif restrict == "near":
-        Z = Z[:, 1:]
-    elif restrict == "far":
-        Z = Z[:, :-1]
+    near = restrict in ("near", "both")
+    far = restrict in ("far", "both")
+    factor = np.ones(len(lags))
+    if near:
+        factor = factor * (lags + 1)
+    if far:
+        factor = factor * (lags - (max_lag + 1))
+    n_free = degree + 1 - int(near) - int(far)
+    if n_free < 1:
+        raise ValueError("degree is too low for the requested end-point restrictions")
+    Z = np.column_stack([factor * lags ** k for k in range(n_free)])
     X_lags = pd.concat([x.shift(l).rename(f"lag{l}") for l in lags], axis=1)
     pdl_cols = X_lags.values @ Z
     cols = [f"pdl_{i}" for i in range(pdl_cols.shape[1])]
